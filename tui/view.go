@@ -13,8 +13,10 @@ func (m Model) View() string {
 	top := m.renderTopPanels()
 	requestBar := m.renderRequestBar()
 	tabs := m.renderTabs()
-	tabContent := renderTabContent()
+	tabContent := m.renderTabContent()
 	list := m.renderBodyModeList()
+	help := mutedText.Render("tab: next · shift+tab: prev · enter: select/send · ctrl+s: send · ctrl+o: body mode · esc: back · q: quit")
+
 	// combine layout
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -23,6 +25,7 @@ func (m Model) View() string {
 		tabs,
 		list,
 		tabContent,
+		help,
 	)
 
 	// center it inside terminal

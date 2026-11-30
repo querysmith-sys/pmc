@@ -5,15 +5,8 @@ import (
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
 )
-
-// type ActiveTab int
-
-// const (
-// 	TabNone ActiveTab = iota
-// 	TabBody
-// 	TabHeaders
-// )
 
 type Model struct {
 	width  int
@@ -27,24 +20,27 @@ type Model struct {
 	BodyModeTab   []string
 	BodyModeIndex int
 	showModeList  bool
-	editor        textarea.Model
+	bodyEditor    textarea.Model
+	headerEditor  textarea.Model
 
 	LastMessage string
 
-	// request inputs (you'll add real components later)
-	methods     []string // current state of method
+	// request inputs
+	methods     []string
 	methodIndex int
 	url         string
-
-	urlInput textinput.Model // input state
+	urlInput    textinput.Model
 
 	bodyInput    string
 	headersInput string
 
 	// response display
-	response   string
-	statusCode int
-	timeTaken  time.Duration
+	response     string
+	status       string
+	statusCode   int
+	timeTaken    time.Duration
+	errMsg       string
+	responseView viewport.Model
 
 	// history
 	history []HistoryEntry
@@ -59,33 +55,30 @@ type HistoryEntry struct {
 	TimeTaken  time.Duration
 }
 
-// type Model struct {
-// 	body           string
-// 	status         string
-// 	headerDetails  map[string]string
-// 	responsemethod string
-// 	contentLength  int
-// 	statusCode     int
-// 	timeTaken      time.Duration
-// 	History        []HistoryEntry
-// 	BodyContent    []byte
-// 	HeadeContent   []byte
-// }
-
 func InitModel() Model {
-
 	// current state of the url input
 	ti := textinput.New()
 	ti.Placeholder = "Enter URL..."
+	ti.Prompt = ""
 	ti.Width = 60
-	ti.Focus()
 
-	editor := textarea.New()
-	editor.Placeholder = "Enter json/formData"
-	editor.Focus()
+	bodyEditor := textarea.New()
+	bodyEditor.Prompt = ""
+	bodyEditor.ShowLineNumbers = false
+	bodyEditor.SetWidth(80)
+	bodyEditor.SetHeight(4)
+
+	headerEditor := textarea.New()
+	headerEditor.Prompt = ""
+	headerEditor.ShowLineNumbers = false
+	headerEditor.Placeholder = "Key: Value"
+	headerEditor.SetWidth(80)
+	headerEditor.SetHeight(4)
+
+	responseView := viewport.New(50, 9)
 
 	//current state
-	return Model{
+	m := Model{
 		urlInput:      ti,
 		methods:       []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
 		methodIndex:   0,
@@ -95,6 +88,11 @@ func InitModel() Model {
 		BodyModeTab:   []string{"FormData", "json"},
 		BodyModeIndex: 0,
 		showModeList:  false,
-		editor:        editor,
+		bodyEditor:    bodyEditor,
+		headerEditor:  headerEditor,
+		responseView:  responseView,
 	}
+	m.updatePlaceholder()
+	m.syncFocus()
+	return m
 }

@@ -1,11 +1,8 @@
 package cmd
 
 import (
-	"fmt"
-	"os"
 	bodybuilder "pmc/internal/body-builder"
 	"pmc/internal/executor"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 )
@@ -14,32 +11,25 @@ var postCmd = &cobra.Command{
 	Use:   "POST [url]",
 	Short: "Send a HTTP POST request.",
 	Args:  cobra.ExactArgs(1),
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		url := args[0]
-		fmt.Printf("Sending POST request to: %s\n", url)
 		body, _ := cmd.Flags().GetString("body")
 		header, _ := cmd.Flags().GetString("header")
 		filePath, _ := cmd.Flags().GetString("file")
 
-		bodyReader, headerData := bodybuilder.Bodybuilder(filePath, header, body)
-
-		result := executor.Executor("POST", url, bodyReader, headerData)
-		//check for verbose to be true
-		showExtraDetails, _ := cmd.Flags().GetBool("verbose")
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		if showExtraDetails == true {
-
-			fmt.Fprintf(w, "Method:\t%s\n", result.Responsemethod)
-			fmt.Fprintf(w, "Content-Length:\t%d\n", result.ContentLength)
-			fmt.Fprintf(w, "Headers:\t%v\n", result.HeaderDetails)
+		bodyReader, headerData, err := bodybuilder.Bodybuilder(filePath, header, body)
+		if err != nil {
+			return err
 		}
 
-		fmt.Fprintln(w, "HTTP RESPONSE")
-		fmt.Fprintf(w, "Status Code:\t%d (%s)\n", result.StatusCode, result.Status)
-		fmt.Fprintf(w, "Time Taken:\t%s\n", result.TimeTaken)
-		fmt.Fprintf(w, "Body:\t%s\n", result.Body)
+		result, err := executor.Executor("POST", url, bodyReader, headerData)
+		if err != nil {
+			return err
+		}
 
-		w.Flush()
+		verbose, _ := cmd.Flags().GetBool("verbose")
+		printResult(result, verbose)
+		return nil
 	},
 }
 
@@ -54,5 +44,3 @@ func init() {
 	postCmd.Flags().BoolP("verbose", "v", false, "Enable verbose output")
 	Rootcmd.AddCommand(postCmd)
 }
-
-//  -H "content-Type":"json/content-Type","key2":"value2","key3":"value2", "key4":"value2"

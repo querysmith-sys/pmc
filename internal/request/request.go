@@ -20,17 +20,17 @@ func RequestHandler(method string, url string, body io.Reader, headers map[strin
 	// creating a req  with the method url and body
 
 	req, err := http.NewRequest(method, url, body)
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err), 0
+	}
+
+	for key, value := range headers {
+		req.Header.Set(key, value)
 	}
 
 	// execute the request
 
 	resp, err := client.Do(req)
-
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err), 0
 	}

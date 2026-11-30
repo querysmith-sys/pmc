@@ -18,9 +18,13 @@ type ResultType struct {
 	TimeTaken      time.Duration
 }
 
-func Executor(method string, url string, bodyReader io.Reader, headerData map[string]string) ResultType {
-	resp, err, elapsed := request.RequestHandler(method, url, bodyReader, headerData)
-	body, status, headerDetails, responsemethod, contentLength, statusCode, timeTaken := response.ResponseHandler(resp, err, elapsed)
+func Executor(method string, url string, bodyReader io.Reader, headerData map[string]string) (ResultType, error) {
+	resp, reqErr, elapsed := request.RequestHandler(method, url, bodyReader, headerData)
+	body, status, headerDetails, responsemethod, contentLength, statusCode, timeTaken, err := response.ResponseHandler(resp, reqErr, elapsed)
+	if err != nil {
+		return ResultType{}, err
+	}
+
 	result := ResultType{
 		Body:           body,
 		Status:         status,
@@ -30,5 +34,5 @@ func Executor(method string, url string, bodyReader io.Reader, headerData map[st
 		StatusCode:     statusCode,
 		TimeTaken:      timeTaken,
 	}
-	return result
+	return result, nil
 }

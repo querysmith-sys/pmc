@@ -1,10 +1,11 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
-	// "github.com/charmbracelet/bubbles/textinput"
 )
 
 var normalBox = lipgloss.NewStyle().
@@ -14,24 +15,32 @@ var focusedBox = lipgloss.NewStyle().
 	Border(lipgloss.ThickBorder()).
 	BorderForeground(lipgloss.Color("205"))
 
+var mutedText = lipgloss.NewStyle().
+	Foreground(lipgloss.Color("240"))
+
+var errorText = lipgloss.NewStyle().
+	Foreground(lipgloss.Color("196"))
+
 func (m Model) renderTopPanels() string {
 	historyStyle := normalBox
-	if m.focusIndex == 5 {
+	if m.focusIndex == 6 {
 		historyStyle = focusedBox
 	}
 	history := historyStyle.
 		Width(26).
 		Height(12).
-		Render("History")
+		PaddingLeft(1).
+		Render(m.renderHistory())
 
 	responseStyle := normalBox
-	if m.focusIndex == 6 {
+	if m.focusIndex == 7 {
 		responseStyle = focusedBox
 	}
 	response := responseStyle.
 		Width(54).
 		Height(12).
-		Render("Response")
+		PaddingLeft(1).
+		Render(m.renderResponse())
 
 	topPanels := lipgloss.JoinHorizontal(
 		lipgloss.Top,
@@ -41,15 +50,67 @@ func (m Model) renderTopPanels() string {
 	return topPanels
 }
 
+func (m Model) renderHistory() string {
+	if len(m.history) == 0 {
+		return mutedText.Render("No requests yet")
+	}
+
+	var items strings.Builder
+	limit := len(m.history)
+	if limit > 5 {
+		limit = 5
+	}
+	for _, entry := range m.history[:limit] {
+		line := fmt.Sprintf("%s %d %s", entry.Method, entry.StatusCode, entry.TimeTaken.Round(time.Millisecond))
+		items.WriteString(line)
+		items.WriteString("\n")
+		items.WriteString("  " + truncate(entry.URL, 20))
+		items.WriteString("\n")
+	}
+	return strings.TrimRight(items.String(), "\n")
+}
+
+func (m Model) renderResponse() string {
+	if m.errMsg != "" {
+		return errorText.Render("Error: " + m.errMsg)
+	}
+	if m.loading {
+		return mutedText.Render("Sending request...")
+	}
+	if m.statusCode == 0 && m.response == "" {
+		return mutedText.Render("No response yet")
+	}
+
+	status := m.status
+	if status == "" {
+		status = fmt.Sprintf("%d", m.statusCode)
+	}
+	statusStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("42"))
+	if m.statusCode >= 400 {
+		statusStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196"))
+	}
+	statusLine := statusStyle.Render(fmt.Sprintf("%s · %s", status, m.timeTaken.Round(time.Millisecond)))
+
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		statusLine,
+		m.responseView.View(),
+	)
+}
+
 func (m Model) renderRequestBar() string {
 	// button style
 	sendStyle := normalBox
 	if m.focusIndex == 2 {
 		sendStyle = focusedBox
 	}
+	sendLabel := "Send"
+	if m.loading {
+		sendLabel = "Sending"
+	}
 	sendButton := sendStyle.
 		Padding(0, 1).
-		Render("Send")
+		Render(sendLabel)
 
 	// method stylr
 	methodStyle := normalBox
@@ -58,7 +119,6 @@ func (m Model) renderRequestBar() string {
 	}
 
 	urlBox := normalBox.Render(m.urlInput.View())
-
 	if m.focusIndex == 1 {
 		urlBox = focusedBox.Render(m.urlInput.View())
 	}
@@ -67,13 +127,6 @@ func (m Model) renderRequestBar() string {
 		Width(6).
 		Render(m.methods[m.methodIndex])
 
-	// input style
-
-	if m.focusIndex == 1 {
-		m.urlInput.Focus()
-	} else {
-		m.urlInput.Blur()
-	}
 	// combine button and input and method
 	content := lipgloss.JoinHorizontal(
 		lipgloss.Left,
@@ -89,22 +142,31 @@ func (m Model) renderRequestBar() string {
 }
 
 func (m Model) renderTabs() string {
+	activeTab := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
+
 	tab1Style := normalBox
 	if m.focusIndex == 3 {
 		tab1Style = focusedBox
 	}
+	tab1Label := "Body"
+	if m.MainTabIndex == 0 {
+		tab1Label = activeTab.Render("Body")
+	}
 	tab1 := tab1Style.
 		Padding(0, 1).
-		Render("Body")
+		Render(tab1Label)
 
 	tab2Style := normalBox
 	if m.focusIndex == 4 {
 		tab2Style = focusedBox
 	}
-
+	tab2Label := "Header"
+	if m.MainTabIndex == 1 {
+		tab2Label = activeTab.Render("Header")
+	}
 	tab2 := tab2Style.
 		Padding(0, 1).
-		Render("Header")
+		Render(tab2Label)
 
 	return lipgloss.JoinHorizontal(
 		lipgloss.Top,
@@ -113,8 +175,18 @@ func (m Model) renderTabs() string {
 	)
 }
 
-func renderTabContent() string {
-	tabContent := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Width(82).Height(4).PaddingLeft(1).Render("Tab content")
+func (m Model) renderTabContent() string {
+	tabContentStyle := normalBox
+	if m.focusIndex == 5 {
+		tabContentStyle = focusedBox
+	}
+
+	content := m.bodyEditor.View()
+	if m.MainTabIndex == 1 {
+		content = m.headerEditor.View()
+	}
+
+	tabContent := tabContentStyle.Width(82).Height(4).PaddingLeft(1).Render(content)
 	return tabContent
 }
 
@@ -142,4 +214,15 @@ func (m Model) renderBodyModeList() string {
 	}
 
 	return items.String()
+}
+
+func truncate(s string, width int) string {
+	runes := []rune(s)
+	if len(runes) <= width {
+		return s
+	}
+	if width <= 1 {
+		return string(runes[:width])
+	}
+	return string(runes[:width-1]) + "…"
 }

@@ -5,28 +5,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"mime/multipart"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"pmc/internal/headers"
 )
 
-var headerData map[string]string
-var bodyReader io.Reader
-
-func Bodybuilder(filePath string, header string, body string) (io.Reader, map[string]string) {
-
-	// looping and storing to headerdata
-	json.Unmarshal([]byte(header), &headerData)
-	if headerData == nil {
-		headerData = make(map[string]string)
+func Bodybuilder(filePath string, header string, body string) (io.Reader, map[string]string, error) {
+	headerData, err := headers.Parse(header)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// checking if user set the content type or not
 	hasContentType := false
 	for k := range headerData {
-		if strings.ToLower(k) == "content-type" {
+		if strings.EqualFold(k, "content-type") {
 			hasContentType = true
 			break
 		}
@@ -35,10 +31,8 @@ func Bodybuilder(filePath string, header string, body string) (io.Reader, map[st
 	// choice, if file is given use formdata for request if not use json
 	if filePath != "" {
 		file, err := os.Open(filePath)
-		fmt.Printf("Successfully opened %s for upload!\n", filePath)
 		if err != nil {
-			fmt.Printf("Error Opening File: %v\n", err)
-			return nil, nil
+			return nil, nil, fmt.Errorf("failed to open file: %w", err)
 		}
 		defer file.Close()
 
@@ -47,41 +41,38 @@ func Bodybuilder(filePath string, header string, body string) (io.Reader, map[st
 		writer := multipart.NewWriter(buf) // this  start writting the formdata structure such as boundary.
 		part, err := writer.CreateFormFile("file", filepath.Base(filePath))
 		if err != nil {
-			fmt.Printf("Error creating form file: %v\n", err)
-			return nil, nil
+			return nil, nil, fmt.Errorf("failed to create form file: %w", err)
 		}
-		_, err = io.Copy(part, file) // copied the raw bytes from file to the formdata
-		if err != nil {
-			fmt.Printf("Error copying file: %v\n", err)
-			return nil, nil
+		if _, err := io.Copy(part, file); err != nil {
+			return nil, nil, fmt.Errorf("failed to copy file: %w", err)
 		}
 
 		if body != "" {
 			var bodyMap map[string]interface{}
-			err := json.Unmarshal([]byte(body), &bodyMap)
-			if err != nil {
-				log.Fatal(err)
+			if err := json.Unmarshal([]byte(body), &bodyMap); err != nil {
+				return nil, nil, fmt.Errorf("invalid body JSON: %w", err)
 			}
 			for k, v := range bodyMap {
-				writer.WriteField(k, fmt.Sprintf("%v", v))
+				if err := writer.WriteField(k, fmt.Sprintf("%v", v)); err != nil {
+					return nil, nil, fmt.Errorf("failed to write form field: %w", err)
+				}
 			}
 		}
-		writer.Close()
-		bodyReader = buf // body contains the form data
+		if err := writer.Close(); err != nil {
+			return nil, nil, fmt.Errorf("failed to finalize form data: %w", err)
+		}
 		if !hasContentType {
 			headerData["Content-Type"] = writer.FormDataContentType()
 		}
-	} else {
-		if body != "" {
-			bodyReader = strings.NewReader(body)
-			if !hasContentType {
-				headerData["Content-Type"] = "application/json"
-			}
-		} else {
-			fmt.Printf("Body is Empty.")
-		}
-
+		return buf, headerData, nil
 	}
 
-	return bodyReader, headerData
+	if body != "" {
+		if !hasContentType {
+			headerData["Content-Type"] = "application/json"
+		}
+		return strings.NewReader(body), headerData, nil
+	}
+
+	return nil, headerData, nil
 }
